@@ -159,6 +159,14 @@ def parse_args(argv=None):
     p.add_argument("--amp_loss_weight", type=float, default=0.0)
     p.add_argument("--max_grad_norm", type=float, default=1.0)
     p.add_argument("--patience", type=int, default=11)
+    p.add_argument(
+        "--lr_patience",
+        type=int,
+        default=5,
+        help="Epochs without validation improvement before halving the "
+        "learning rate. Keep it below --patience, or the scheduler never fires.",
+    )
+    p.add_argument("--lr_factor", type=float, default=0.5)
     p.add_argument("--num_workers", type=int, default=4)
     p.add_argument("--amp", action="store_true")
     p.add_argument("--compile", action="store_true")

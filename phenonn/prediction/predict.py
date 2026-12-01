@@ -106,7 +106,7 @@ import torch.nn as nn
 from torch.utils.data import DataLoader
 
 from phenonn.data.normalisation import get_spec, inverse_numpy
-from phenonn.utils.config import ALL_FEATURES, PFT_FNAME, PFT_NAMES
+from phenonn.utils.config import ALL_FEATURES, PFT_FNAME, PFT_INDEX_BASE, PFT_NAMES
 from phenonn.utils.logger import Logger
 from phenonn.utils.wrappers import _OBS_POSITIONS
 from phenonn.evaluation import bundle as B
@@ -710,18 +710,34 @@ def resolve_climatology(
             return None, []
 
     if train_years:
-        try:
-            for w in validate_climatology_years(
-                clim_years,
-                train_years,
-                predict_years=years,
-                strict=not allow_leakage,
-            ):
-                logger.warning(w)
-        except LeakageError as exc:
-            raise LeakageError(
-                f"{exc}\nSet --allow_leakage only for a documented diagnostic run."
-            ) from exc
+        _validate_clim_window(
+            clim_years, train_years, years, args, protocol, allow_leakage, logger
+        )
+    return clim, clim_years
+
+
+def _validate_clim_window(
+    clim_years: List[int],
+    train_years: List[int],
+    years: List[int],
+    args,
+    protocol: str,
+    allow_leakage: bool,
+    logger: Logger,
+) -> None:
+    """Warn or raise when the anomaly climatology window can leak."""
+    try:
+        for w in validate_climatology_years(
+            clim_years,
+            train_years,
+            predict_years=years,
+            strict=not allow_leakage,
+        ):
+            logger.warning(w)
+    except LeakageError as exc:
+        raise LeakageError(
+            f"{exc}\nSet --allow_leakage only for a documented diagnostic run."
+        ) from exc
     if protocol in ("A", "B"):
         test_years = parse_years(getattr(args, "test_years", "")) or (
             years if protocol == "B" else []
@@ -730,9 +746,118 @@ def resolve_climatology(
         if overlap and not allow_leakage:
             raise LeakageError(
                 "anomaly climatology overlaps test years "
-                f"{overlap[0]}–{overlap[-1]} under protocol {protocol}"
+                f"{overlap[0]}-{overlap[-1]} under protocol {protocol}"
             )
-    return clim, clim_years
+
+
+def ensure_anomaly_climatology(
+    args,
+    ckpt: Dict,
+    train_args: Dict,
+    target_dir: str,
+    site_ids: List[str],
+    years: List[int],
+    logger: Logger,
+) -> Optional[Dict[str, np.ndarray]]:
+    """Extend the checkpoint climatology to every requested site.
+
+    A checkpoint only stores the climatology of its own site pool. Predicting
+    on a different selection would otherwise drop the uncovered sites in
+    :class:`RamLAIDataset` as ``unknown_site``, silently narrowing the output.
+    Missing sites are rebuilt over the checkpoint's climatology window and
+    merged into ``ckpt["anomaly_clim"]``, so both the dataset and the metric
+    attachment see the same, complete lookup.
+
+    Parameters
+    ----------
+    args : argparse.Namespace
+        Parsed prediction arguments. ``--no_rebuild_climatology`` turns a
+        missing site into a ``RuntimeError`` instead of a rebuild.
+    ckpt : dict
+        Normalised checkpoint (mutated when sites are rebuilt).
+    train_args : dict
+        Training arguments stored in the checkpoint.
+    target_dir : str
+        Folder of ``LAI_dekadal_{Y}.nc`` files.
+    site_ids : list of str
+        Every requested site.
+    years : list of int
+        Prediction years, used for the leakage check.
+    logger : Logger
+
+    Returns
+    -------
+    dict or None
+        The complete ``{site_id: (36,) float32}`` lookup, or None when the
+        checkpoint is not in anomaly mode.
+    """
+    if not ckpt.get("anomaly_mode"):
+        return None
+    clim = ckpt.get("anomaly_clim") or {}
+    missing = [s for s in site_ids if s not in clim]
+    if not missing:
+        logger.info(f"Climatology   : covers all {len(site_ids):,} requested sites")
+        return clim
+
+    if getattr(args, "no_rebuild_climatology", False):
+        preview = ", ".join(missing[:5])
+        raise RuntimeError(
+            f"the checkpoint climatology misses {len(missing):,} of "
+            f"{len(site_ids):,} requested sites ({preview}"
+            f"{', ...' if len(missing) > 5 else ''}). Drop "
+            "--no_rebuild_climatology to rebuild them, or predict on the "
+            "checkpoint's own site pool."
+        )
+
+    clim_years = (
+        parse_years(getattr(args, "clim_years", ""))
+        or parse_years(ckpt.get("clim_years") or [])
+        or parse_years(train_args.get("train_years", ""))
+    )
+    if not clim_years:
+        raise RuntimeError(
+            f"the checkpoint climatology misses {len(missing):,} sites and no "
+            "climatology window is available; pass --clim_years."
+        )
+
+    protocol = normalise_protocol(getattr(args, "protocol", "none"))
+    allow_leakage = getattr(args, "allow_leakage", False)
+    _validate_clim_window(
+        clim_years,
+        parse_years(train_args.get("train_years", "")),
+        years,
+        args,
+        protocol,
+        allow_leakage,
+        logger,
+    )
+
+    from phenonn.data.lai_dataset import cached_climatology_lookup
+
+    clim_dir = (
+        getattr(args, "clim_target_dir", "")
+        or train_args.get("clim_target_dir", "")
+        or target_dir
+    )
+    logger.start_task(
+        "Rebuilding climatology",
+        f"{len(clim_years)} years x {len(missing):,} uncovered sites",
+    )
+    rebuilt = cached_climatology_lookup(
+        target_dir=clim_dir,
+        clim_years=clim_years,
+        wanted_sites=missing,
+        cache_dir=getattr(args, "cache_dir", ""),
+        mode=("auto" if getattr(args, "cache_climatology", False) else "off"),
+        verbose=True,
+    )
+    merged = {**clim, **rebuilt}
+    ckpt["anomaly_clim"] = merged
+    logger.success(
+        f"  climatology covers {len(merged):,} sites "
+        f"({len(rebuilt):,} rebuilt for this selection)"
+    )
+    return merged
 
 
 # ── Phase 10 — dataset and loader ───────────────────────────────────────────
@@ -1382,6 +1507,12 @@ def main():
     years = resolve_years(args, train_args)
     logger.info(f"Years         : {years}")
 
+    # The dataset drops any site missing from the anomaly climatology, so the
+    # lookup must cover the whole selection before the loader is built.
+    anomaly_clim = ensure_anomaly_climatology(
+        args, ckpt, train_args, target_dir, site_ids, years, logger
+    )
+
     # ── Dataset and loader ──
     dataset, loader = create_dataset_and_loader(
         args,
@@ -1449,6 +1580,7 @@ def main():
         extra={
             "stage": "predict",
             "clim_years": clim_years,
+            "pft_index_base": PFT_INDEX_BASE,
             "checkpoint": checkpoint_meta,
             "predict_sites": args.predict_sites,
             "predict_years": years,

@@ -793,10 +793,22 @@ def create_optimizer_and_scheduler(args, model, device, logger):
         weight_decay=args.weight_decay,
         fused=(args.fused_adam and device.type == "cuda"),
     )
+    lr_patience = int(getattr(args, "lr_patience", 5))
+    lr_factor = float(getattr(args, "lr_factor", 0.5))
     scheduler = optim.lr_scheduler.ReduceLROnPlateau(
-        optimizer, mode="min", factor=0.5, patience=5
+        optimizer, mode="min", factor=lr_factor, patience=lr_patience
     )
     logger.info(f"Optimizer       : Adam (lr={args.learning_rate})")
+    logger.info(
+        f"Scheduler       : ReduceLROnPlateau "
+        f"(factor={lr_factor}, patience={lr_patience})"
+    )
+    if lr_patience >= int(getattr(args, "patience", 0)):
+        logger.warning(
+            f"lr_patience ({lr_patience}) is not smaller than patience "
+            f"({args.patience}): the learning rate will not decay before "
+            "early stopping."
+        )
     return optimizer, scheduler
 
 

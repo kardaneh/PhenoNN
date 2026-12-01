@@ -130,6 +130,13 @@ PFT_NAMES: List[str] = [
     "bor C3 grass",
 ]
 
+# The pixel datasets and the ``pft_dom`` column of a prediction file index
+# ``PFT_NAMES`` from 0 (0 = bare soil, 14 = bor C3 grass). The report and every
+# selection rule use the 1-based ORCHIDEE number instead (1 = bare soil,
+# 15 = bor C3 grass). Prediction metadata records this base as
+# ``pft_index_base`` so analysis code never has to guess.
+PFT_INDEX_BASE = 0
+
 
 # ── File-naming conventions used by the preprocessing pipeline ───────────────
 

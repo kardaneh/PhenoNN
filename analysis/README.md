@@ -75,6 +75,7 @@ The generated files are described in `diagnostics/README.md`.
 |---|---|
 | Check input data or site alignment | [Data checks](diagnostics/README.md#data-checks) |
 | Compare predictions with climatology or trends | [Prediction comparisons](diagnostics/README.md#prediction-comparisons) |
+| Measure anomaly skill | [Anomaly fingerprint](diagnostics/README.md#anomaly-fingerprint) |
 | Plot per-PFT curves or skill | [PFT and model checks](diagnostics/README.md#pft-and-model-checks) |
 | Measure feature importance | [Feature ablation](feature_ablation/README.md) |
 | Measure climate sensitivity | [Climate perturbation](perturbation/README.md) |
