@@ -92,7 +92,7 @@ Per-channel transforms
 channel. Without that block the default rule applies (``log1p`` then z-score
 for ``LOG_TRANSFORM_FEATURES``, z-score otherwise), so old stats files and
 checkpoints reproduce the previous behaviour exactly. Build named profiles with
-``create_stats_file.py --profile {default,n1,n2,n3,p_sqrt,p_cbrt,p_asinh,p_minmax}``;
+``create_stats_file.py --profile {default,n1,n2,n3,p_sqrt,p_cbrt,p_asinh,p_minmax,rad_zscore}``;
 the profiles are defined in ``phenonn/datagen/norm_profiles.py``.
 
 Protocol A (reproduction) trains on 1992--2009 and reports on 2010--2019,
@@ -285,6 +285,11 @@ Optimisation
      - Maximum number of epochs.
    * - ``--patience``
      - Early-stopping patience.
+   * - ``--lr_patience``
+     - Epochs without improvement before the plateau scheduler halves the
+       learning rate (default 5). Keep it below ``--patience``.
+   * - ``--lr_factor``
+     - Multiplicative factor applied by the plateau scheduler (default 0.5).
    * - ``--max_grad_norm``
      - Gradient-clipping threshold.
    * - ``--amp``
