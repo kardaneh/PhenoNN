@@ -17,7 +17,6 @@ import importlib
 import io
 import json
 import os
-import subprocess
 import sys
 import tempfile
 import unittest
@@ -43,6 +42,7 @@ ANALYSIS_PACKAGES = [
 ANALYSIS_SCRIPTS = [
     "analysis._checkpoint_utils",
     "analysis.diagnostics.annual_trend_study",
+    "analysis.diagnostics.anomaly_fingerprint",
     "analysis.diagnostics.climatology_baseline",
     "analysis.diagnostics.climatology_skill",
     "analysis.diagnostics.diagnose_grid_alignment",
@@ -100,6 +100,7 @@ STUDY_COMMAND_MODULES = [
 # argparse inline in main() and are covered by the import test above.
 HELP_MODULES = [
     "analysis.diagnostics.annual_trend_study",
+    "analysis.diagnostics.anomaly_fingerprint",
     "analysis.diagnostics.climatology_baseline",
     "analysis.diagnostics.diagnose_selected_pixels",
     "analysis.diagnostics.inspect_era5_pixelset",
@@ -144,22 +145,27 @@ class TestAnalysisHelp(unittest.TestCase):
 
 
 class TestStudyCommandHelp(unittest.TestCase):
-    """Runnable study modules answer --help without DATA or checkpoints."""
+    """Runnable study modules answer --help without DATA or checkpoints.
+
+    The modules are already imported by TestAnalysisImports, so running their
+    entry point here costs no extra import. A subprocess per module used to be
+    the slowest test in the suite: eleven fresh torch and matplotlib imports.
+    """
 
     def test_help_exits_zero(self):
-        env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1")
         for name in STUDY_COMMAND_MODULES:
             with self.subTest(module=name):
-                result = subprocess.run(
-                    [sys.executable, "-m", name, "--help"],
-                    cwd=ROOT,
-                    env=env,
-                    capture_output=True,
-                    text=True,
-                    check=False,
-                )
-                self.assertEqual(result.returncode, 0, result.stderr)
-                self.assertIn("usage", result.stdout.lower())
+                module = importlib.import_module(name)
+                argv = sys.argv
+                sys.argv = [name, "--help"]
+                buffer = io.StringIO()
+                try:
+                    with redirect_stdout(buffer), self.assertRaises(SystemExit) as ctx:
+                        module.main()
+                finally:
+                    sys.argv = argv
+                self.assertEqual(ctx.exception.code, 0)
+                self.assertIn("usage", buffer.getvalue().lower())
 
 
 class TestStudyHelpers(unittest.TestCase):

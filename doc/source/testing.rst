@@ -33,6 +33,11 @@ The script prints a summary and exits non-zero if any group fails::
 A log file ``test_phenonn_installation.log`` is written next to the
 script with the same content (minus the terminal formatting).
 
+The check takes a few seconds once the environment is warm. The first run
+after a cold cache can take a couple of minutes, because it imports every
+dependency from the shared filesystem. It is a manual check, not part of
+``unittest discover``.
+
 Unit tests
 ----------
 
@@ -50,8 +55,17 @@ Or, if you prefer the verbose per-test output::
 
     python -m unittest discover -s tests -v
 
-The tests use no GPU and no external data files. A run of the full suite
-takes under a minute on a laptop.
+The tests use no GPU and no external data files. On a responsive node the
+full suite takes a few minutes and one module takes seconds. The analysis
+import and ``--help`` checks are the expensive part because they load torch
+and matplotlib once. When the login node is busy, the first torch import can
+take minutes; run the suite on a compute node in that case.
+
+For a fast check while editing, run the core modules only::
+
+    python -m unittest tests.test_cli tests.test_leakage \\
+        tests.test_prediction_climatology tests.test_training_flags \\
+        tests.test_anomaly_fingerprint
 
 Running the pipeline smoke test
 -------------------------------

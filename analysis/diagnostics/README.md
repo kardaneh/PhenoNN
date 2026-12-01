@@ -179,6 +179,38 @@ python analysis/diagnostics/pft_amplitude_correlation.py \
 Use `--column norm` for normalized predictions. Use `--pft_year` to select the
 PFT map year.
 
+## Anomaly fingerprint
+
+### `anomaly_fingerprint.py`
+
+Streams one prediction CSV and reports the anomaly skill, overall and by
+stratum: pooled R2 and RMSE, Pearson2, share of sites beating the climatology,
+median per-site R2, and the R2 after an oracle rescale of the prediction. The
+oracle rescale separates a model with the right signal but the wrong amplitude
+from one whose correlation is too low.
+
+```bash
+python -m analysis.diagnostics.anomaly_fingerprint \
+    --predictions runs/experiments/report_checks/runs/aelstm_A_s42_anomaly_subset05_e25/predictions.csv \
+    --output-dir runs/experiments/anomaly/dataset1_aelstm
+```
+
+Writes `overall.json`, `per_site.csv` and `strata.csv`.
+
+### PFT numbering
+
+Two conventions coexist and are never mixed silently:
+
+- the 0-based index of `PFT_NAMES`, used by `pft_dom` in every prediction
+  file (0 = bare soil, 14 = bor C3 grass);
+- the 1-based ORCHIDEE number used by the report (1 = bare soil, 15 = bor C3
+  grass).
+
+`predict_metadata.json` declares `pft_index_base`, and `anomaly_fingerprint`
+reads it. `per_site.csv` always stores `pft_number`, the ORCHIDEE number,
+whatever the input base. Legacy files without metadata are treated as 0-based;
+pass `--pft-index-base` to override.
+
 ## PFT and model checks
 
 ### `pft_curves.py`
