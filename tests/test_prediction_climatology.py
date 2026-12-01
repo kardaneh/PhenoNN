@@ -206,5 +206,114 @@ class TestLoadCheckpointSchema(unittest.TestCase):
         self.assertEqual(ckpt["metric_clim_years"], [1992, 2009])
 
 
+class TestAnomalyCoverage(unittest.TestCase):
+    """Predicting on a new selection must not silently drop sites."""
+
+    @staticmethod
+    def _args(**kwargs):
+        base = dict(
+            clim_years="",
+            no_rebuild_climatology=False,
+            clim_target_dir="",
+            allow_leakage=False,
+            protocol="none",
+            test_years="2010-2019",
+            cache_climatology=False,
+            cache_dir="",
+        )
+        base.update(kwargs)
+        return SimpleNamespace(**base)
+
+    @staticmethod
+    def _ckpt(sites):
+        return {
+            "anomaly_mode": True,
+            "anomaly_clim": {s: np.zeros(36, dtype=np.float32) for s in sites},
+            "clim_years": list(range(1992, 2010)),
+        }
+
+    def test_complete_coverage_is_reused(self):
+        from phenonn.prediction.predict import ensure_anomaly_climatology
+
+        ckpt = self._ckpt(["a", "b"])
+        with mock.patch(
+            "phenonn.data.lai_dataset.cached_climatology_lookup"
+        ) as builder:
+            clim = ensure_anomaly_climatology(
+                self._args(),
+                ckpt,
+                {"train_years": "1992-2009"},
+                "/tmp",
+                ["a", "b"],
+                [2010],
+                mock.Mock(),
+            )
+        builder.assert_not_called()
+        self.assertEqual(set(clim), {"a", "b"})
+
+    def test_missing_sites_are_rebuilt(self):
+        from phenonn.prediction.predict import ensure_anomaly_climatology
+
+        ckpt = self._ckpt(["a"])
+        rebuilt = {"b": np.ones(36, dtype=np.float32)}
+        with mock.patch(
+            "phenonn.data.lai_dataset.cached_climatology_lookup",
+            return_value=rebuilt,
+        ) as builder:
+            clim = ensure_anomaly_climatology(
+                self._args(clim_years="1992-2009", protocol="A"),
+                ckpt,
+                {"train_years": "1992-2009"},
+                "/tmp",
+                ["a", "b"],
+                [2010],
+                mock.Mock(),
+            )
+        builder.assert_called_once()
+        self.assertEqual(set(clim), {"a", "b"})
+        self.assertIs(ckpt["anomaly_clim"], clim)
+
+    def test_no_rebuild_flag_raises(self):
+        from phenonn.prediction.predict import ensure_anomaly_climatology
+
+        ckpt = self._ckpt(["a"])
+        with self.assertRaises(RuntimeError):
+            ensure_anomaly_climatology(
+                self._args(no_rebuild_climatology=True),
+                ckpt,
+                {"train_years": "1992-2009"},
+                "/tmp",
+                ["a", "b"],
+                [2010],
+                mock.Mock(),
+            )
+
+    def test_leaking_window_raises(self):
+        from phenonn.prediction.predict import ensure_anomaly_climatology
+
+        ckpt = self._ckpt(["a"])
+        ckpt["clim_years"] = list(range(2006, 2015))
+        with self.assertRaises(LeakageError):
+            ensure_anomaly_climatology(
+                self._args(protocol="A"),
+                ckpt,
+                {"train_years": "1992-2009"},
+                "/tmp",
+                ["a", "b"],
+                [2010],
+                mock.Mock(),
+            )
+
+    def test_non_anomaly_checkpoint_returns_none(self):
+        from phenonn.prediction.predict import ensure_anomaly_climatology
+
+        ckpt = {"anomaly_mode": False, "anomaly_clim": None}
+        self.assertIsNone(
+            ensure_anomaly_climatology(
+                self._args(), ckpt, {}, "/tmp", ["a"], [2010], mock.Mock()
+            )
+        )
+
+
 if __name__ == "__main__":
     unittest.main()

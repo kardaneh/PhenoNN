@@ -106,6 +106,13 @@ def parse_args(argv=None):
         "(quick diagnostics only; paper runs keep it on).",
     )
     p.add_argument(
+        "--no_rebuild_climatology",
+        action="store_true",
+        help="Fail instead of rebuilding the per-site anomaly climatology when "
+        "the requested sites are not covered by the checkpoint. Use this to "
+        "assert that a prediction stays on the checkpoint's own site pool.",
+    )
+    p.add_argument(
         "--clim_target_dir",
         default="",
         help="Folder of LAI_dekadal_{Y}.nc used to build the climatology. "

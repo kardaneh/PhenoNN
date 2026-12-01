@@ -84,6 +84,15 @@ window cannot be verified, so it raises under Protocol A/B unless
 ``--allow_leakage`` is set. Use ``--allow_leakage`` only for a documented
 diagnostic, never for reported test metrics.
 
+Climatology coverage
+--------------------
+
+A checkpoint stores the per-site climatology of its own pool. If the requested
+sites are not all covered, the missing sites are rebuilt over the checkpoint's
+window before inference, so the output is never silently narrowed.
+``--no_rebuild_climatology`` turns that rebuild into an error, which is useful
+when a prediction is supposed to stay on the checkpoint's own pool.
+
 Ablation replay
 ---------------
 
