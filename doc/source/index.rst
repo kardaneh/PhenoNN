@@ -35,6 +35,7 @@ Key Features
    data_preparation
    training
    prediction
+   ftorch
 
 .. toctree::
    :maxdepth: 2
